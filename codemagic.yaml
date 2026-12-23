@@ -1,0 +1,43 @@
+# Codemagic 配置：在云 macOS 上编出无签名 IPA。
+#
+# 用法：codemagic.io 用 GitHub 登录 → Add application → 选 miss17year/placard-depth-fix
+# → 它会自动读取本文件 → Start new build → 在 Artifacts 里下载 placard-unsigned.ipa。
+workflows:
+  ios-unsigned:
+    name: Placard unsigned IPA
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    environment:
+      xcode: latest
+
+    triggering:
+      events:
+        - tag
+      tag_patterns:
+        - pattern: "v*"
+          include: true
+
+    scripts:
+      - name: Build unsigned archive
+        script: |
+          set -e
+          xcodebuild archive \
+            -project placard.xcodeproj \
+            -scheme placard \
+            -configuration Release \
+            -destination "generic/platform=iOS" \
+            -archivePath "$CM_BUILD_DIR/placard.xcarchive" \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Package IPA with App Group entitlements
+        script: |
+          set -e
+          VERSION=$(sed -n 's/.*MARKETING_VERSION = \([^;]*\);/\1/p' placard.xcodeproj/project.pbxproj | head -n 1)
+          python3 .github/scripts/package-ipa.py \
+            --app "$CM_BUILD_DIR/placard.xcarchive/Products/Applications/placard.app" \
+            --output "$CM_BUILD_DIR/placard-v${VERSION}-unsigned.ipa"
+
+    artifacts:
+      - $CM_BUILD_DIR/*.ipa
